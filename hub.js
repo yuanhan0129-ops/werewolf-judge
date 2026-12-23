@@ -1,11 +1,15 @@
 // 遊戲主機：管理一局遊戲與所有連線。伺服器版在 Node 執行，網頁版在公共螢幕的瀏覽器執行。
-import { Game } from './game.js';
+import { Game, MIN } from './game.js';
+import { Brain, BOT_NAMES } from './brain.js';
 
 export class Hub {
   constructor() {
     this.game = new Game();
     this.hosts = new Set();   // send(view)
     this.phones = new Map();  // playerId -> Set<send>
+    this.brains = new Map(); // 電腦玩家 id -> Brain
+    this.claims = [];        // 電腦玩家公開報過的查驗
+    this.talk = { doubts: [], odd: new Set() }; // 公開說過的懷疑、票型可疑的人
     this.sentRev = -1;
     this.last = null;
     this.clock = 0;
@@ -15,7 +19,7 @@ export class Hub {
   broadcast() {
     const g = this.game;
     this.sentRev = g.rev;
-    const online = Object.fromEntries(g.players.map((p) => [p.id, !!this.phones.get(p.id)?.size]));
+    const online = Object.fromEntries(g.players.map((p) => [p.id, p.bot || !!this.phones.get(p.id)?.size]));
     for (const send of this.hosts) send({ ...g.hostView(), online });
     for (const [id, set] of this.phones) {
       const v = g.playerView(id);
@@ -29,7 +33,37 @@ export class Hub {
     this.goneFor = this.hosts.size ? 0 : this.goneFor + d;
     if (this.goneFor >= 3000) this.game.pause(true); // 沒有公共螢幕就沒有語音，自動暫停
     this.game.tick((this.clock += d));
+    this.think();
     if (this.game.rev !== this.sentRev) this.broadcast();
+  }
+  think() {
+    const g = this.game;
+    if (g.paused || ['lobby', 'over'].includes(g.phase.name)) return;
+    // 有人被報狼卻沒投他，之後會被電腦玩家懷疑（投票結果本來就是公開的）
+    const r = g.lastVote;
+    if (r && r !== this.seenVote && r.kind === 'day') {
+      this.seenVote = r;
+      const bad = this.claims.filter((c) => c.bad).at(-1);
+      const row = bad && r.rows.find((x) => x.target === bad.target);
+      if (row) for (const x of [...r.rows.filter((q) => q !== row).flatMap((q) => q.by), ...r.abstain]) if (x !== bad.target && x !== bad.by) this.talk.odd.add(x);
+    }
+    for (const p of g.players) {
+      if (!p.bot) continue;
+      if (!this.brains.has(p.id)) this.brains.set(p.id, new Brain(g.rng));
+      const brain = this.brains.get(p.id), v = g.playerView(p.id);
+      brain.seers = this.claims.map((c) => c.by);
+      brain.talk = this.talk;
+      const out = brain.step(v, this.clock, this.claims);
+      if (!out) continue;
+      if (out.claim) this.claims.push(out.claim);
+      if (out.doubt) this.talk.doubts.push({ by: p.id, target: out.doubt, day: v.day });
+      if (out.say) g.speakLine(p.id, out.say);
+      else g.act(p.id, { ...out, phase: v.phase.key });
+    }
+  }
+  addBot() {
+    const used = this.game.players.map((p) => p.name);
+    this.game.join(BOT_NAMES.find((n) => !used.includes(n)) ?? `電腦${used.length + 1}`, true);
   }
   attachHost(send) {
     this.hosts.add(send);
@@ -67,7 +101,9 @@ export class Hub {
     const g = this.game;
     try {
       switch (b.cmd) {
-        case 'start': g.start(); break;
+        case 'start': g.start(); this.brains.clear(); this.claims = []; this.talk = { doubts: [], odd: new Set() }; break;
+        case 'bot': this.addBot(); break;
+        case 'fill': while (g.players.length < MIN) this.addBot(); break;
         case 'next': if (!g.paused) g.advance(true); break;
         case 'pause': g.pause(true); break;
         case 'resume': g.pause(false); break;
