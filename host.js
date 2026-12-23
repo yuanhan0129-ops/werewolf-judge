@@ -52,7 +52,7 @@ const seg = (key, label, opts, cur) => `<div class="rule"><span>${label}</span><
 function lobby(v) {
   const s = v.settings, yes = [[true, '是'], [false, '否']];
   return `<div class="lobby"><section class="invite"><h1 data-in>狼人殺</h1>
-    <div data-in class="qr" role="img" aria-label="加入遊戲的 QR code">${qr}</div><p data-in>連上同一個 Wi‑Fi，掃描加入</p><p data-in class="url">${link.room ? `房號 ${link.room}` : link.url}</p>${P2P ? '<p class="hint">這個分頁就是主機，遊戲中請不要關閉或重新整理。</p>' : ''}</section>
+    <div data-in class="qr" role="img" aria-label="加入遊戲的 QR code">${qr}</div><p data-in>${P2P ? '掃描加入，用行動網路也可以' : '連上同一個 Wi‑Fi，掃描加入'}</p><p data-in class="url">${link.room ? `房號 ${link.room}` : link.url}</p>${P2P ? '<p class="hint">這個分頁就是主機，遊戲中請不要關閉或重新整理。</p>' : ''}</section>
   <section class="setup"><h2>玩家 ${v.players.length} / 12</h2>
     <ul class="people">${v.players.map((p) => `<li class="${v.online[p.id] ? '' : 'off'}"><b>${p.seat}</b> ${esc(p.name)}${p.bot ? '<small>電腦</small>' : ''}<button data-kick="${p.id}" aria-label="移除 ${esc(p.name)}">移除</button></li>`).join('') || '<li class="empty">還沒有人加入</li>'}</ul>
     <div class="addbot"><button data-bot="bot" ${v.players.length >= 12 ? 'disabled' : ''}>加入一位電腦玩家</button>${v.players.length < 6 ? '<button class="quiet" data-bot="fill">用電腦補到 6 人</button>' : ''}</div>
