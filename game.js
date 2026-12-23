@@ -77,9 +77,11 @@ export class Game {
     this.paused = false;
     this.say_ = null;
     this.log = [];      // 公開紀錄
+    this.statements = []; // 公開表態 { day, by, target, kind: 'good' | 'bad' | 'doubt' }
+    this.votes = [];      // 每次放逐投票的公開票型
     this.history = [];  // 結束後才公開的夜間紀錄
     for (const p of this.players) {
-      Object.assign(p, { role: null, alive: true, canVote: true, revealed: false, ack: false, notes: [], cause: null });
+      Object.assign(p, { role: null, alive: true, canVote: true, revealed: false, ack: false, notes: [], cause: null, diedAt: null });
     }
     this.rev++;
   }
@@ -301,7 +303,7 @@ export class Game {
     const deaths = this.pendingDeaths;
     this.pendingDeaths = [];
     const ids = this.sortSeats(deaths.map(([id]) => id));
-    for (const [id, cause] of deaths) this.die(id, cause);
+    for (const [id, cause] of deaths) this.die(id, cause, 'night');
     this.nightDead = ids;
     const text = ids.length ? `昨天晚上，${this.tags(ids)}玩家死亡。` : '昨天晚上是平安夜，沒有人死亡。';
     this.note(ids.length ? `夜晚死亡：${this.tags(ids)}` : '平安夜');
@@ -314,10 +316,11 @@ export class Game {
   }
 
   // ---------- 死亡處理 ----------
-  die(id, cause) {
+  die(id, cause, at = 'day') {
     const p = this.p(id);
     p.alive = false;
     p.cause = cause;
+    p.diedAt = at;
     if (this.settings.reveal) p.revealed = true;
   }
   deathQueue(ids, words) {
@@ -411,6 +414,18 @@ export class Game {
     const ms = this.say(`請${this.tag(order[i])}玩家發言。`) + this.settings.speech * 1000;
     this.enter('speech', ms, { kind, order, i, id: order[i] });
   }
+  // 發言時公開報查驗或懷疑對象；任何身分都能用，不檢查真假
+  state(id, target, kind) {
+    const ph = this.phase, t = this.p(target);
+    if (!['speech', 'words'].includes(ph.name) || ph.id !== id) throw new Error('輪到你發言時才能表態');
+    if (!t || t.id === id || !['good', 'bad', 'doubt'].includes(kind)) throw new Error('無效的表態');
+    const type = (k) => (k === 'doubt' ? 'doubt' : 'check');
+    // 同一天只保留最新的一個查驗與一個懷疑
+    this.statements = this.statements.filter((s) => !(s.by === id && s.day === this.day && type(s.kind) === type(kind)));
+    this.statements.push({ day: this.day, by: id, target, kind });
+    this.rev++;
+    return kind === 'doubt' ? `我懷疑${this.tag(target)}。` : `我是預言家，我查驗的${this.tag(target)}是${kind === 'bad' ? '狼人' : '好人'}。`;
+  }
   // 電腦玩家的發言：由公共螢幕念出，念完自動結束
   speakLine(id, text) {
     const ph = this.phase;
@@ -461,6 +476,7 @@ export class Game {
     }).filter((r) => r.n).sort((a, b) => b.n - a.n);
     const result = { kind, rows, abstain: this.sortSeats(voters.filter((v) => !votes[v])) };
     this.lastVote = result;
+    if (day) this.votes.push({ day: this.day, ...result });
     this.note(`${day ? '放逐' : '警長'}投票：${rows.map((r) => `${this.tag(r.target)} ${r.n} 票（${this.tags(r.by)}）`).join('；') || '全員棄票'}`);
     if (!rows.length) return this.noResult(kind, '所有人都棄票', result);
     const top = rows.filter((r) => r.n === rows[0].n).map((r) => r.target);
@@ -527,13 +543,18 @@ export class Game {
   }
 
   // ---------- 玩家操作 ----------
-  act(id, { type, target = null, phase }) {
+  act(id, { type, target = null, phase, kind }) {
     const me = this.p(id);
     if (!me) throw new Error('找不到玩家');
     if (this.paused) throw new Error('遊戲暫停中');
     if (type === 'swap') return this.swap(id, target);
     if (type === 'leave') return this.leave(id);
     if (type === 'explode') return this.explode(id);
+    if (type === 'state') {
+      this.phase.line = this.state(id, target, kind);
+      this.note(`${this.tag(id)}：${this.phase.line}`);
+      return;
+    }
     const ph = this.phase;
     if (type === 'withdraw') {
       if (ph.name !== 'speech' || ph.kind !== 'sheriff' || !this.signups.includes(id) || this.withdrawn.includes(id)) throw new Error('現在不能退水');
@@ -613,7 +634,8 @@ export class Game {
         const can = victim && (!self || this.settings.selfSave === 'always' || (this.settings.selfSave === 'first' && this.day === 1));
         const hint = !this.potions.heal ? '解藥已用完，無法得知今晚誰被襲擊。'
           : !victim ? '今晚沒有人被襲擊。' : `今晚被襲擊的是 ${this.tag(victim)}${self ? '（你自己）' : ''}。${self && !can ? '依規則不能自救。' : ''}`;
-        return pick('poison', '要使用藥水嗎？', this.potions.poison ? others : [], '使用毒藥', '不使用藥水', { hint, save: can ? `使用解藥救 ${this.tag(victim)}` : null });
+        const drug = [can && '解藥', this.potions.poison && '毒藥'].filter(Boolean).join('或');
+        return pick('poison', drug ? `要使用${drug}嗎？` : '今晚沒有藥可以使用', this.potions.poison ? others : [], '使用毒藥', drug ? `不使用${drug}` : '知道了', { hint, save: can ? `使用解藥救 ${this.tag(victim)}` : null });
       }
       if (n.check) {
         const bad = this.p(n.check).role === 'wolf';
@@ -655,9 +677,10 @@ export class Game {
     if (ph.name === 'speech' && ph.kind === 'sheriff') phase.withdrawn = this.withdrawn;
     return {
       phase, day: this.day, paused: this.paused, sheriff: this.sheriff, winner: this.winner, log: this.log,
+      statements: this.statements, votes: this.votes,
       roles: this.roles, settings: this.settings,
       players: this.players.map((p) => ({
-        id: p.id, seat: p.seat, name: p.name, bot: p.bot, alive: p.alive, canVote: p.canVote, role: p.revealed ? p.role : null,
+        id: p.id, seat: p.seat, name: p.name, bot: p.bot, alive: p.alive, diedAt: p.diedAt, canVote: p.canVote, role: p.revealed ? p.role : null,
       })),
       history: this.winner ? this.history : null,
     };
@@ -674,6 +697,7 @@ export class Game {
       me: {
         id, seat: me.seat, role: me.role, alive: me.alive, notes: me.notes,
         mates: me.role === 'wolf' ? this.players.filter((p) => p.role === 'wolf' && p.id !== id).map((p) => p.id) : [],
+        canState: !this.paused && ['speech', 'words'].includes(ph.name) && ph.id === id && this.players.some((p) => p.bot && p.alive),
         canWithdraw: ph.name === 'speech' && ph.kind === 'sheriff' && this.signups.includes(id) && !this.withdrawn.includes(id),
       },
       action: this.paused ? null : this.actionFor(me),

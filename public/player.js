@@ -8,8 +8,8 @@ let token = localStorage.getItem(KEY), view = null, picked, sceneKey = '', stop;
 const scene = $('#scene');
 keepAwake();
 
-const act = async (type, target = null) => {
-  try { await post('act', { token, type, target, phase: view.phase.key }); } catch (e) { toast(e.message); }
+const act = async (type, target = null, kind) => {
+  try { await post('act', { token, type, target, kind, phase: view.phase.key }); } catch (e) { toast(e.message); }
 };
 
 // 網頁版首頁：沒有房號時，選擇開局或輸入房號
@@ -97,6 +97,16 @@ function actionHTML(v, a) {
     ${a.targets.length ? `<button class="main" id="confirm" ${picked ? '' : 'disabled'}>${picked ? `${a.confirm} ${tag(v, picked)}` : '請先選擇'}</button>` : ''}</div></div>`;
 }
 
+// 真人發言時告訴電腦玩家重點；內容會公開，也可以說謊
+let told = null;
+function stateHTML(v) {
+  if (!v.me.canState) return '';
+  const list = v.players.filter((p) => p.id !== v.me.id);
+  return `<section class="state"><h2>讓電腦玩家聽懂你</h2><p class="hint">電腦聽不到你說的話。選一個人再按下方按鈕，內容會公開給所有人。</p>
+    <div class="chips">${list.map((p) => `<button data-told="${p.id}" aria-pressed="${told === p.id}">${p.seat}</button>`).join('')}</div>
+    <div class="three">${[['bad', '查驗是狼人'], ['good', '查驗是好人'], ['doubt', '我懷疑他']].map(([k, t]) => `<button data-state="${k}" ${told ? '' : 'disabled'}>${t}</button>`).join('')}</div>
+    ${v.phase.line ? `<p>已公開：${v.phase.line}</p>` : ''}</section>`;
+}
 function roster(v) {
   return `<ul class="roster">${v.players.map((p) => `<li class="${p.alive ? '' : 'dead'} ${v.phase.id === p.id ? 'now' : ''}"><b>${p.seat}</b> ${esc(p.name)}<small>${[p.bot && '電腦', v.sheriff === p.id && '警長', !p.alive && '出局', p.role && ROLE[p.role][0]].filter(Boolean).join('・')}</small></li>`).join('')}</ul>`;
 }
@@ -123,7 +133,7 @@ function render(v) {
   view = v;
   const key = [ph.name, ph.key, a?.type, a?.title, v.paused].join();
   const fresh = key !== sceneKey;
-  if (fresh) { picked = a?.mine?.target || null; sceneKey = key; }
+  if (fresh) { told = null; picked = a?.mine?.target || null; sceneKey = key; }
   const asleep = ph.name === 'night' && !a && !v.paused;
   document.body.classList.toggle('night', asleep);
   $('#top').hidden = asleep;
@@ -133,7 +143,7 @@ function render(v) {
   const y = scene.scrollTop;
   if (v.paused) scene.innerHTML = `<div class="stack">${head('遊戲暫停中', '請等待公共螢幕繼續。')}</div>`;
   else if (asleep) scene.innerHTML = `<div class="sleep"><p>請閉眼</p></div>`;
-  else scene.innerHTML = tip(!v.me.alive && !a && ph.name !== 'over' ? '你已出局，請不要發言、暗示，或透露身分。' : a ? TIP[a.type] : WAIT_TIP[ph.name]) + (a ? actionHTML(v, a) : passiveHTML(v)) + (v.me.canWithdraw && !v.paused ? '<button class="quiet wide" data-do="withdraw">退水（放棄競選）</button>' : '');
+  else scene.innerHTML = tip(!v.me.alive && !a && ph.name !== 'over' ? '你已出局，請不要發言、暗示，或透露身分。' : a ? TIP[a.type] : WAIT_TIP[ph.name]) + (a ? actionHTML(v, a) : passiveHTML(v)) + stateHTML(v) + (v.me.canWithdraw && !v.paused ? '<button class="quiet wide" data-do="withdraw">退水（放棄競選）</button>' : '');
   if (fresh || first) { scene.scrollTop = 0; reveal(scene); } else scene.scrollTop = y;
   setTimer(v);
 }
@@ -141,6 +151,8 @@ function render(v) {
 scene.addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b || !view) return;
+  if (b.dataset.told) { told = b.dataset.told; return render(view); }
+  if (b.dataset.state) return act('state', told, b.dataset.state);
   if (b.id === 'confirm') return act(view.action.type, picked);
   if (b.dataset.do) {
     if (b.dataset.do === 'leave' && !confirm('要離開這局嗎？')) return;
