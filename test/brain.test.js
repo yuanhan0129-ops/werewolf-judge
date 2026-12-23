@@ -41,3 +41,14 @@ test('補到 6 人、電腦可移除、滿 12 人停止', () => {
   h.host({ cmd: 'kick', id: h.game.players[5].id }); assert.equal(h.game.players.length, 5);
   for (let i = 0; i < 9; i++) h.host({ cmd: 'bot' }); assert.equal(h.game.players.length, 12);
 });
+test('電腦發言內容多樣，且不會出現壞句', () => {
+  let total = 0, repeat = 0;
+  for (let s = 1; s <= 40; s++) {
+    const h = run(s * 31, 6 + (s % 7)), lines = [];
+    const speak = h.game.speakLine.bind(h.game);
+    h.game.speakLine = (id, text) => { lines.push(text.replace(/\d+/g, '#')); assert.doesNotMatch(text, /undefined|null|NaN/); assert.ok(text.length <= 50, text); speak(id, text); };
+    let now = 0; while (!h.game.winner) h.tick((now += 1000));
+    total += lines.length; repeat += lines.length - new Set(lines).size;
+  }
+  assert.ok(repeat / total < 0.15, `重複 ${repeat}/${total}`);
+});

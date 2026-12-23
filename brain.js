@@ -144,25 +144,71 @@ export class Brain {
   }
 
   // ---------- 發言 ----------
+  // 挑一句這局還沒人說過的（只看公開紀錄，忽略號碼差異）
+  line(v, list) {
+    const plain = (t) => t.replace(/\d+/g, '#');
+    const said = plain(v.log.map((l) => l.text).join('\n'));
+    const fresh = list.filter((t) => !said.includes(plain(t).replace(/。$/, '')));
+    return this.any(fresh.length ? fresh : list);
+  }
   speak(v) {
     const tag = (id) => `${v.players.find((p) => p.id === id).seat}號`;
+    const say = (...list) => this.line(v, list);
+    const words = v.phase.name === 'words';
     const check = v.me.role === 'seer' ? this.known(v).at(-1) : this.isWolf(v) ? this.fake(v) : null;
     if (check) {
       const rival = this.claimants(v).find((id) => id !== v.me.id);
+      const again = this.checks(v).some((s) => s.by === v.me.id);
+      const open = rival ? say(`我才是真的預言家，${tag(rival)}是假的。`, `${tag(rival)}在說謊，真正的預言家是我。`, `預言家只有一位，就是我，不是${tag(rival)}。`)
+        : again ? say('我的身分沒有變，我是預言家。', '預言家繼續報查驗。', '我還是那句話，我是預言家。')
+          : say('我是預言家。', '我直接報身分，我是預言家。', '大家聽好，我是預言家。');
+      const end = words ? say('我走了以後，請記住這個結果。', '接下來就靠大家了。', '請相信我最後說的話。')
+        : check.bad ? say(`今天請投${tag(check.target)}。`, `請大家跟我投${tag(check.target)}。`, `先處理${tag(check.target)}，其他人晚點再看。`)
+          : say(`${tag(check.target)}可以先放心。`, `今天請不要投${tag(check.target)}。`, '其他人我會繼續查。');
       return {
-        say: `${rival ? `我才是真的預言家，${tag(rival)}是假的。` : '我是預言家，'}我查驗的${tag(check.target)}是${check.bad ? '狼人' : '好人'}。`,
+        say: `${open}我查驗的${tag(check.target)}是${check.bad ? '狼人' : '好人'}。${end}`,
         state: { target: check.target, kind: check.bad ? 'bad' : 'good' },
       };
     }
-    if (v.phase.name === 'words') return { say: this.any(['我是好人，接下來靠大家了。', '請大家仔細看票型。', '我沒有更多資訊了。']) };
-    if (v.phase.kind.startsWith('sheriff')) return { say: this.any(['我想當警長，會好好整理大家的發言。', '請把警徽交給我，我會公平歸票。']) };
+    if (words) {
+      return { say: say('我是好人，接下來靠大家了。', '請大家仔細看票型。', '我沒有更多資訊了。', '可惜不能陪大家走到最後。', '請把今天每個人說的話記下來。', '別急著下結論，多聽幾個人說。', '我走了，請好人團結一點。', '狼人一定還在偷笑，別放過他們。') };
+    }
+    if (v.phase.kind.startsWith('sheriff')) {
+      return { say: say('我想當警長，會好好整理大家的發言。', '請把警徽交給我，我會公平歸票。', '我願意當警長，帶大家一起找狼。', '警徽給我，我會讓每個人都把話說清楚。', '我上警是想多給一點資訊，請大家支持。', '如果我當警長，會先聽完所有人再決定。', '我不怕被查驗，請放心把票投給我。') };
+    }
     const t = this.target(v, v.players.filter((p) => p.alive && p.canVote).map((p) => p.id));
-    if (!t.id) return { say: '我先聽大家怎麼說。' };
-    const state = { target: t.id, kind: 'doubt' };
-    if (t.why === 'check' && t.seer) return { say: `我相信${tag(t.seer)}的查驗，今天想投${tag(t.id)}。`, state };
-    if (t.why === 'rival') return { say: `我不相信${tag(t.id)}是預言家，今天想投他。`, state };
-    if (t.why === 'odd') return { say: `之前的票型裡，${tag(t.id)}很可疑。`, state };
-    return { say: this.any([`我比較懷疑${tag(t.id)}，想聽他多說一點。`, `我覺得${tag(t.id)}怪怪的。`, `目前沒有確定的資訊，我先懷疑${tag(t.id)}。`]), state };
+    const react = this.chance(0.75) ? this.react(v, tag, say) : '';
+    if (!t.id) return { say: react + say('我先聽大家怎麼說。', '我還沒有想法，先過。') };
+    const x = tag(t.id), state = { target: t.id, kind: 'doubt' };
+    let main;
+    if (v.me.id === v.sheriff && !v.phase.kind.endsWith('_pk')) main = say(`我是警長，今天歸票${x}。`, `警長的意見是，今天投${x}。`, `聽完大家的發言，我決定歸票${x}。`);
+    else if (t.why === 'check' && t.seer && t.seer !== v.me.id) main = say(`我相信${tag(t.seer)}的查驗，今天想投${x}。`, `${tag(t.seer)}說得很清楚，我跟著投${x}。`, `既然${x}被查出是狼人，今天就先投他。`, `我站在${tag(t.seer)}這邊，${x}請解釋一下。`);
+    else if (t.why === 'rival') main = say(`我不相信${x}是預言家，今天想投他。`, `${x}報的查驗對不起來，我覺得是假的。`, `兩個預言家裡，我認為${x}是狼人假冒的。`, `${x}自稱預言家，但我不買單。`);
+    else if (t.why === 'odd') main = say(`之前的票型裡，${x}很可疑。`, `大家回頭看票型，${x}沒有跟著投狼人。`, `${x}之前那一票，我一直覺得不對勁。`);
+    else if (t.why === 'doubt') main = say(`前面有人提到${x}，我也有同感。`, `我同意，${x}的嫌疑比較大。`, `${x}被點名了，我想聽他怎麼解釋。`, `我也想把票放在${x}身上。`, `目前聽下來，${x}最需要說清楚。`);
+    else main = say(`我比較懷疑${x}，想聽他多說一點。`, `我覺得${x}怪怪的。`, `目前沒有確定的資訊，我先懷疑${x}。`, `憑直覺，我會先注意${x}。`, `${x}給我的感覺不太對。`, `如果現在就要投票，我會選${x}。`, `我想先請${x}表態。`);
+    const close = !react && this.chance(0.4) ? say('以上是我的看法。', '有不同意見可以說服我。', '我說完了，換下一位。', '請大家不要亂投。', '投票前我還可以再想想。') : '';
+    return { say: react + main + close, state };
+  }
+  // 對公開發生過的事做出反應；沒有可說的就回傳空字串
+  react(v, tag, say) {
+    const alive = (id) => v.players.find((p) => p.id === id).alive;
+    const foe = (id) => id !== v.me.id && !this.friend(v, id);
+    const accuse = v.statements.filter((s) => s.target === v.me.id && s.kind === 'bad' && foe(s.by)).at(-1);
+    if (accuse) return say(`${tag(accuse.by)}說我是狼人，這不是真的。`, `我是好人，${tag(accuse.by)}的查驗是假的。`, `${tag(accuse.by)}冤枉我了，請大家想清楚。`);
+    if (v.phase.kind.endsWith('_pk')) return say('我是好人，把我投出去只會讓狼人開心。', '請再給我一次機會，我真的是好人。', '平票的時候更要冷靜，我不是狼人。');
+    const doubt = v.statements.filter((s) => s.target === v.me.id && s.kind === 'doubt' && s.day === v.day && foe(s.by)).at(-1);
+    if (doubt) return say(`${tag(doubt.by)}懷疑我，但我是好人。`, `${tag(doubt.by)}，你為什麼懷疑我？`, `被${tag(doubt.by)}點名有點冤，我不是狼人。`, `我知道${tag(doubt.by)}不放心我，可以看我怎麼投票。`);
+    const vouch = v.statements.filter((s) => s.target === v.me.id && s.kind === 'good' && s.day === v.day && s.by !== v.me.id).at(-1);
+    if (vouch) return say(`謝謝${tag(vouch.by)}，我確實是好人。`, `${tag(vouch.by)}驗過我了，大家可以放心。`);
+    const last = v.votes.filter((r) => r.day === v.day - 1).at(-1);
+    const voter = last?.rows.find((r) => r.target === v.me.id)?.by.find((id) => foe(id) && alive(id));
+    if (voter) return say(`昨天${tag(voter)}投了我，我想知道理由。`, `${tag(voter)}昨天把票投給我，我有記住。`);
+    if (v.day === 1 && v.phase.i === 0) return say('我第一個發言，資訊還很少。', '由我開始，我先拋磚引玉。');
+    if (v.log.some((l) => l.day === v.day && l.text.includes('平安夜')) && this.chance(0.4)) return say('昨晚是平安夜，好人多了一點時間。', '昨晚沒有人死亡，這是好消息。');
+    if (last?.abstain.length > 1 && this.chance(0.5)) return say('昨天棄票的人太多了，今天請大家表態。');
+    if (v.players.filter((p) => p.alive).length <= 5 && this.chance(0.5)) return say('剩下的人不多了，這一票很關鍵。', '現在投錯就很危險了。');
+    return '';
   }
   // 狼人假冒預言家：每天最多編一個新查驗，且前後一致
   fake(v) {

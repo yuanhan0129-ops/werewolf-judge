@@ -1,7 +1,9 @@
-// 網頁版連線：公共螢幕的瀏覽器就是主機，手機透過 WebRTC 直接連過來。
-// PeerJS 的公共服務只負責讓雙方找到彼此，遊戲內容不經過它。
+// 網頁版連線：公共螢幕的瀏覽器就是主機，手機透過 WebRTC 直接連過來，不必在同一個 Wi‑Fi。
+// PeerJS 的公共服務只負責讓雙方找到彼此；直接連線失敗時才經 relay.js 加密轉送。
+import { dialRelay, listen } from './relay.js';
+const ICE = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }] };
 const PREFIX = 'langrensha-';
-const BEAT = 4000, DEAD = 12000;
+const BEAT = 4000, DEAD = 12000, FIRST = 20000;
 const CHARS = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 const newRoom = () => [...crypto.getRandomValues(new Uint8Array(6))].map((n) => CHARS[n % CHARS.length]).join('');
 export const cleanRoom = (s) => String(s || '').toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 6);
@@ -12,29 +14,31 @@ export function create({ status, unwrap }) {
 
 function createPlayer(status, unwrap) {
   const room = cleanRoom(new URLSearchParams(location.search).get('r'));
-  let peer, conn, seen = 0, seq = 0, sub = null, retry, attempt = 0, missing = false;
+  const force = new URLSearchParams(location.search).get('via') === 'relay'; // 測試用：略過直接連線
+  let peer, conn, relay, seen = 0, seq = 0, sub = null, retry, wait, attempt = 0, missing = false, relayed = force || sessionStorage.getItem('werewolf-via') === 'relay';
   const waiting = new Map(), openers = new Set();
   const ready = () => conn?.open;
-  function dial() {
+  // 先直接連線，連不上就同時試中繼，先通的那條勝出
+  function dial(delay = relayed ? 0 : 5000) {
     clearTimeout(retry);
+    clearTimeout(wait);
     const mine = ++attempt;
     peer?.destroy();
-    conn = null;
+    relay?.abort();
+    conn = relay = null;
     seen = performance.now();
-    peer = new Peer();
-    const again = (ms = 1500) => {
-      if (mine !== attempt) return;
-      if (sub) status(false);
-      clearTimeout(retry);
-      retry = setTimeout(dial, ms);
-    };
-    peer.on('error', (e) => { missing = e.type === 'peer-unavailable'; again(); });
-    peer.on('open', () => {
-      if (mine !== attempt) return;
-      const c = (conn = peer.connect(PREFIX + room, { reliable: true, serialization: 'json' }));
+    const again = (ms) => { if (mine === attempt) { if (sub) status(false); clearTimeout(retry); retry = setTimeout(dial, ms); } };
+    const use = (c, via) => {
       c.on('open', () => {
-        if (mine !== attempt) return;
+        if (mine !== attempt || conn) return;
+        conn = c;
         missing = false;
+        relayed = via === 'relay';
+        document.body.dataset.via = via;
+        sessionStorage.setItem('werewolf-via', via); // 重新整理後不必再等直接連線失敗
+        clearTimeout(wait);
+        clearTimeout(retry);
+        if (via === 'relay') peer?.destroy(); else relay?.abort();
         seen = performance.now();
         status(true);
         if (sub) c.send({ t: 'sub', token: sub.token });
@@ -42,19 +46,39 @@ function createPlayer(status, unwrap) {
         openers.clear();
       });
       c.on('data', (m) => {
-        if (mine !== attempt) return;
+        if (c !== conn) return;
         seen = performance.now();
         if (m.t === 'res') { waiting.get(m.n)?.(m.out); waiting.delete(m.n); }
         if (m.t === 'view' && sub) sub.onData(m.d);
       });
-      c.on('close', () => again(300));
-    });
+      c.on('close', () => { if (c === conn) again(300); });
+    };
+    const direct = () => {
+      if (mine !== attempt || conn) return;
+      peer?.destroy();
+      const p = (peer = new Peer({ config: ICE }));
+      p.on('error', (e) => {
+        if (mine !== attempt || conn || p !== peer) return;
+        missing = e.type === 'peer-unavailable';
+        if (!missing) startRelay();
+        clearTimeout(retry);
+        retry = setTimeout(direct, 1500);
+      });
+      p.on('open', () => { if (mine === attempt && !conn) use(p.connect(PREFIX + room, { reliable: true, serialization: 'json' }), 'direct'); });
+    };
+    const startRelay = () => {
+      if (mine !== attempt || conn || relay) return;
+      relay = dialRelay(room);
+      use(relay, 'relay');
+    };
+    if (!force) direct();
+    wait = setTimeout(startRelay, delay);
   }
   if (room) {
     dial();
     setInterval(() => {
       if (ready()) conn.send({ t: 'ping' });
-      if (!document.hidden && performance.now() - seen > DEAD) { if (sub) status(false); dial(); }
+      if (!document.hidden && performance.now() - seen > (conn ? DEAD : FIRST)) { if (sub) status(false); dial(); }
     }, BEAT);
     document.addEventListener('visibilitychange', () => { if (!document.hidden && performance.now() - seen > BEAT + 2000) dial(); });
   }
@@ -65,7 +89,7 @@ function createPlayer(status, unwrap) {
   return {
     room,
     async post(path, data) {
-      await until(12000);
+      await until(20000);
       const n = ++seq;
       const out = await new Promise((ok, no) => {
         waiting.set(n, ok);
@@ -92,7 +116,7 @@ async function createHost(status, unwrap) {
 
   let peer;
   function open() {
-    peer = new Peer(PREFIX + room);
+    peer = new Peer(PREFIX + room, { config: ICE });
     peer.on('open', () => status(true));
     peer.on('connection', serve);
     // 與配對服務斷線不影響已連上的手機，只是新的人暫時進不來
@@ -126,6 +150,7 @@ async function createHost(status, unwrap) {
     c.on('error', end);
   }
   open();
+  listen(room, serve).catch(() => {}); // 中繼備援
   addEventListener('beforeunload', (e) => { if (hub.game.players.length) e.preventDefault(); });
   return {
     room,
