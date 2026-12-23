@@ -1,0 +1,16 @@
+{
+  "name": "werewolf-judge",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "bots": "node bots.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "gsap": "^3.15.1",
+    "nosleep.js": "^0.12.0",
+    "qrcode": "^1.5.4"
+  }
+}
