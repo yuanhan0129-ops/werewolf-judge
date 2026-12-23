@@ -2,7 +2,7 @@ import { ROLE, art, esc, $, tag, toast, reveal, keepAwake, setTimer, voteTable, 
 import { net, P2P } from './net.js';
 
 const stage = $('#stage');
-let view = null, sceneKey = '', link = null, qr = '', unlocked = false, spoken = null;
+let view = null, sceneKey = '', drawn = '', link = null, qr = '', unlocked = false, spoken = null;
 const cmd = async (c, data = {}) => { try { await link.cmd({ cmd: c, ...data }); } catch (e) { toast(e.message); } };
 
 // ---------- 語音與環境音 ----------
@@ -112,7 +112,9 @@ function render(v) {
   $('#endBtn').textContent = over ? '再來一局' : '結束本局';
   const key = [ph.name, ph.key, ph.sub, v.paused].join();
   const y = stage.scrollTop;
-  stage.innerHTML = isLobby ? lobby(v) : over ? overPanel(v) : table(v);
+  // 內容沒變就不重畫，避免正在按的按鈕失效、展開的紀錄收合
+  const html = isLobby ? lobby(v) : over ? overPanel(v) : table(v);
+  if (key !== sceneKey || html !== drawn) stage.innerHTML = drawn = html;
   if (key !== sceneKey) { sceneKey = key; stage.scrollTop = 0; reveal(stage); } else stage.scrollTop = y;
   setTimer(v);
   if (v.paused) synth?.cancel();
@@ -137,12 +139,18 @@ stage.addEventListener('click', (e) => {
   if (d.fourth) return cmd('fourth', { role: d.fourth });
   if (d.rule) return cmd('rule', { key: d.rule, value: JSON.parse(d.value) });
 });
+let lastNext = -1e9;
 $('#controls').addEventListener('click', (e) => {
   const c = e.target.closest('button')?.dataset.cmd;
   if (!c) return;
+  if (c === 'next') { // 連按兩下只算一次，避免跳過兩個步驟
+    if (performance.now() - lastNext < 700) return;
+    lastNext = performance.now();
+  }
   if (c === 'reset' && view.phase.name !== 'over' && !confirm('要結束本局並回到等候室嗎？')) return;
   unlock();
-  cmd(c);
+  if (c === 'next' || c === 'reset') synth?.cancel(); // 不再念完已跳過的內容
+  cmd(c, { phase: view.phase.key });
 });
 $('#unlock').addEventListener('click', async () => { unlock(); $('#unlock').hidden = true; await cmd(view.paused ? 'resume' : 'replay'); });
 

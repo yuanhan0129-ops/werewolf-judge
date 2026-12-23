@@ -91,7 +91,7 @@ export class Hub {
         case 'start': g.start(); this.brains.clear(); break;
         case 'bot': this.addBot(); break;
         case 'fill': while (g.players.length < MIN) this.addBot(); break;
-        case 'next': if (!g.paused) g.advance(true); break;
+        case 'next': if (!g.paused && (b.phase == null || b.phase === g.phase.key)) g.advance(true); break; // 連按兩下只算一次
         case 'pause': g.pause(true); break;
         case 'resume': g.pause(false); break;
         case 'replay': g.replay(); break;

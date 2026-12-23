@@ -4,7 +4,7 @@ import { net, P2P } from './net.js';
 // ?p=2 可在同一個瀏覽器用多個分頁扮演不同玩家
 const { post, connect, room } = net.player;
 const KEY = 'werewolf-token' + (room || '') + (new URLSearchParams(location.search).get('p') || '');
-let token = localStorage.getItem(KEY), view = null, picked, sceneKey = '', stop;
+let token = localStorage.getItem(KEY), view = null, picked, sceneKey = '', drawn = '', stop;
 const scene = $('#scene');
 keepAwake();
 
@@ -141,9 +141,12 @@ function render(v) {
   $('#menuBtn').hidden = ['lobby', 'over'].includes(ph.name);
   $('#peekBtn').hidden = !v.me.role || asleep || ph.name === 'over';
   const y = scene.scrollTop;
-  if (v.paused) scene.innerHTML = `<div class="stack">${head('遊戲暫停中', '請等待公共螢幕繼續。')}</div>`;
-  else if (asleep) scene.innerHTML = `<div class="sleep"><p>請閉眼</p></div>`;
-  else scene.innerHTML = tip(!v.me.alive && !a && ph.name !== 'over' ? '你已出局，請不要發言、暗示，或透露身分。' : a ? TIP[a.type] : WAIT_TIP[ph.name]) + (a ? actionHTML(v, a) : passiveHTML(v)) + stateHTML(v) + (v.me.canWithdraw && !v.paused ? '<button class="quiet wide" data-do="withdraw">退水（放棄競選）</button>' : '');
+  let html;
+  if (v.paused) html = `<div class="stack">${head('遊戲暫停中', '請等待公共螢幕繼續。')}</div>`;
+  else if (asleep) html = `<div class="sleep"><p>請閉眼</p></div>`;
+  else html = tip(!v.me.alive && !a && ph.name !== 'over' ? '你已出局，請不要發言、暗示，或透露身分。' : a ? TIP[a.type] : WAIT_TIP[ph.name]) + (a ? actionHTML(v, a) : passiveHTML(v)) + stateHTML(v) + (v.me.canWithdraw && !v.paused ? '<button class="quiet wide" data-do="withdraw">退水（放棄競選）</button>' : '');
+  // 內容沒變就不重畫，避免正在按的按鈕失效
+  if (fresh || first || html !== drawn) scene.innerHTML = drawn = html;
   if (fresh || first) { scene.scrollTop = 0; reveal(scene); } else scene.scrollTop = y;
   setTimer(v);
 }

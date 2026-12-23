@@ -60,7 +60,7 @@ function createPlayer(status, unwrap) {
       p.on('error', (e) => {
         if (mine !== attempt || conn || p !== peer) return;
         missing = e.type === 'peer-unavailable';
-        if (!missing) startRelay();
+        startRelay();
         clearTimeout(retry);
         retry = setTimeout(direct, 1500);
       });
@@ -84,7 +84,9 @@ function createPlayer(status, unwrap) {
   }
   const until = (ms) => ready() ? Promise.resolve() : new Promise((ok, no) => {
     openers.add(ok);
-    setTimeout(() => { openers.delete(ok); no(new Error(missing ? '找不到這個房間，請確認公共螢幕開著' : '連不上公共螢幕，請檢查網路')); }, ms);
+    const fail = () => { openers.delete(ok); no(new Error(missing ? '找不到這個房間，請確認公共螢幕開著' : '連不上公共螢幕，請檢查網路')); };
+    setTimeout(() => { if (missing && !ready()) fail(); }, 8000); // 房號打錯時不必等太久
+    setTimeout(fail, ms);
   });
   return {
     room,
@@ -114,17 +116,18 @@ async function createHost(status, unwrap) {
   sessionStorage.setItem('werewolf-room', room);
   setInterval(() => hub.tick(performance.now()), 200);
 
-  let peer;
+  let peer, opened;
   function open() {
+    opened = false;
     peer = new Peer(PREFIX + room, { config: ICE });
-    peer.on('open', () => status(true));
+    peer.on('open', () => { opened = true; status(true); });
     peer.on('connection', serve);
     // 與配對服務斷線不影響已連上的手機，只是新的人暫時進不來
     peer.on('disconnected', () => { status(false); setTimeout(() => { if (!peer.destroyed && peer.disconnected) peer.reconnect(); }, 2000); });
     peer.on('error', (e) => {
       if (['unavailable-id', 'server-error', 'socket-error', 'socket-closed', 'network'].includes(e.type)) {
         status(false);
-        if (peer.destroyed || !peer.open) { const old = peer; setTimeout(() => { if (peer === old && !peer.open && !hub.phones.size) { peer.destroy(); open(); } }, 3000); }
+        if (peer.destroyed || !peer.open) { const old = peer; setTimeout(() => { if (peer === old && !peer.open && (peer.destroyed || !opened || !hub.phones.size)) { peer.destroy(); open(); } }, 3000); }
       }
     });
   }

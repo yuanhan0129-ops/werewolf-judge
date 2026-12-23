@@ -63,7 +63,8 @@ export class Game {
   }
 
   reset() {
-    this.phase = { name: 'lobby', startedAt: this.t, endsAt: null };
+    this.phaseId = (this.phaseId || 0) + 1; // 每個階段的編號都不同，用來擋下過期的操作
+    this.phase = { name: 'lobby', key: this.phaseId, endsAt: null };
     this.day = 0;
     this.night = {};
     this.potions = { heal: true, poison: true };
@@ -96,7 +97,7 @@ export class Game {
   rand(a, b) { return a + this.rng() * (b - a); }
   say(text) { this.say_ = { id: ++this.sayId, text }; this.rev++; return speechMs(text); }
   enter(name, ms, data = {}) {
-    this.phase = { name, startedAt: this.t, endsAt: ms == null ? null : this.t + ms, ...data };
+    this.phase = { name, key: ++this.phaseId, endsAt: ms == null ? null : this.t + ms, ...data };
     this.rev++;
   }
   notice(text, then, extra = {}) {
@@ -109,7 +110,7 @@ export class Game {
   join(name, bot = false) {
     if (this.phase.name !== 'lobby') throw new Error('遊戲進行中，請等下一局');
     if (this.players.length >= MAX) throw new Error('人數已滿');
-    name = String(name || '').trim().slice(0, 8);
+    name = [...String(name || '').trim()].slice(0, 8).join(''); // 以字為單位，不切壞表情符號
     if (!name) throw new Error('請輸入名字');
     if (this.players.some((p) => p.name === name)) throw new Error('這個名字有人用了');
     const p = {
@@ -551,7 +552,9 @@ export class Game {
     if (type === 'leave') return this.leave(id);
     if (type === 'explode') return this.explode(id);
     if (type === 'state') {
-      this.phase.line = this.state(id, target, kind);
+      const line = this.state(id, target, kind);
+      if (line === this.phase.line) return;
+      this.phase.line = line;
       this.note(`${this.tag(id)}：${this.phase.line}`);
       return;
     }
@@ -567,7 +570,7 @@ export class Game {
     const a = this.actionFor(me);
     // phase 編號可擋下畫面切換瞬間送出的舊操作
     const okType = a && (a.type === type || (type === 'wolfSelect' && a.type === 'wolf') || (type === 'save' && a.save));
-    if (!okType || (phase != null && phase !== ph.startedAt)) throw new Error('現在不能進行這個操作');
+    if (!okType || (phase != null && phase !== ph.key)) throw new Error('現在不能進行這個操作');
     if (a.choices && !a.choices.some(([v]) => v === target)) throw new Error('無效的選項');
     if (a.targets && type !== 'save' && !(target === null ? a.skip : a.targets.includes(target))) throw new Error('不能選擇這個對象');
     const n = this.night;
@@ -666,7 +669,7 @@ export class Game {
   // ---------- 對外畫面 ----------
   publicView() {
     const ph = this.phase, night = ph.name === 'night';
-    const phase = { name: ph.name, key: ph.startedAt };
+    const phase = { name: ph.name, key: ph.key };
     // 夜晚不傳剩餘時間，否則能推測該角色是否還活著
     if (!night && ph.name !== 'notice' && ph.endsAt != null) phase.remaining = Math.max(0, ph.endsAt - this.t);
     if (night) { phase.sub = ph.sub; phase.role = ph.role || null; }
