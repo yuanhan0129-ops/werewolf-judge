@@ -4,7 +4,7 @@ const out = new URL('./dist/', import.meta.url), src = (p) => new URL('./' + p, 
 await rm(out, { recursive: true, force: true });
 await mkdir(out);
 for (const f of ['style.css', 'player.js', 'host.js', 'shared.js', 'net.js', 'p2p.js']) await cp(src('public/' + f), new URL(f, out));
-for (const f of ['hub.js', 'game.js']) await cp(src(f), new URL(f, out));
+for (const f of ['hub.js', 'game.js', 'brain.js']) await cp(src(f), new URL(f, out));
 for (const [a, b] of [['gsap/dist/gsap.min.js', 'gsap.js'], ['nosleep.js/dist/NoSleep.min.js', 'nosleep.js'], ['qrcode-generator/dist/qrcode.js', 'qrcode.js'], ['peerjs/dist/peerjs.min.js', 'peerjs.js']]) await cp(src('node_modules/' + a), new URL(b, out));
 for (const f of ['index.html', 'host.html']) {
   const html = await readFile(src('public/' + f), 'utf8');

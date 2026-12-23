@@ -104,14 +104,14 @@ export class Game {
   note(text) { this.log.push({ day: this.day, text }); }
 
   // ---------- 等候室 ----------
-  join(name) {
+  join(name, bot = false) {
     if (this.phase.name !== 'lobby') throw new Error('遊戲進行中，請等下一局');
     if (this.players.length >= MAX) throw new Error('人數已滿');
     name = String(name || '').trim().slice(0, 8);
     if (!name) throw new Error('請輸入名字');
     if (this.players.some((p) => p.name === name)) throw new Error('這個名字有人用了');
     const p = {
-      id: randomUUID().slice(0, 8), token: randomUUID(), name, seat: this.players.length + 1,
+      id: randomUUID().slice(0, 8), token: randomUUID(), name, bot, seat: this.players.length + 1,
       role: null, alive: true, canVote: true, revealed: false, ack: false, notes: [], cause: null,
     };
     this.players.push(p);
@@ -411,6 +411,14 @@ export class Game {
     const ms = this.say(`請${this.tag(order[i])}玩家發言。`) + this.settings.speech * 1000;
     this.enter('speech', ms, { kind, order, i, id: order[i] });
   }
+  // 電腦玩家的發言：由公共螢幕念出，念完自動結束
+  speakLine(id, text) {
+    const ph = this.phase;
+    if (!['speech', 'words'].includes(ph.name) || ph.id !== id || ph.line) return;
+    ph.line = text;
+    this.note(`${this.tag(id)}：${text}`);
+    ph.endsAt = this.t + this.say(`${this.tag(id)}說，${text}`) + 1200;
+  }
   nextSpeaker() {
     const { order, kind, i } = this.phase;
     this.speakAt(order, kind, i + 1);
@@ -640,7 +648,7 @@ export class Game {
     // 夜晚不傳剩餘時間，否則能推測該角色是否還活著
     if (!night && ph.name !== 'notice' && ph.endsAt != null) phase.remaining = Math.max(0, ph.endsAt - this.t);
     if (night) { phase.sub = ph.sub; phase.role = ph.role || null; }
-    for (const k of ['kind', 'id', 'order', 'i', 'text', 'candidates', 'voters', 'votes']) if (k in ph && ph.name !== 'vote') phase[k] = ph[k];
+    for (const k of ['kind', 'id', 'order', 'i', 'text', 'line', 'candidates', 'voters', 'votes']) if (k in ph && ph.name !== 'vote') phase[k] = ph[k];
     if (ph.name === 'vote') Object.assign(phase, { kind: ph.kind, candidates: ph.candidates, voters: ph.voters, voted: Object.keys(ph.votes) });
     if (ph.name === 'signup') phase.count = Object.keys(ph.answers).length;
     if (ph.name === 'deal') phase.count = this.players.filter((p) => p.ack).length;
@@ -649,7 +657,7 @@ export class Game {
       phase, day: this.day, paused: this.paused, sheriff: this.sheriff, winner: this.winner, log: this.log,
       roles: this.roles, settings: this.settings,
       players: this.players.map((p) => ({
-        id: p.id, seat: p.seat, name: p.name, alive: p.alive, canVote: p.canVote, role: p.revealed ? p.role : null,
+        id: p.id, seat: p.seat, name: p.name, bot: p.bot, alive: p.alive, canVote: p.canVote, role: p.revealed ? p.role : null,
       })),
       history: this.winner ? this.history : null,
     };

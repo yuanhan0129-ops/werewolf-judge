@@ -54,7 +54,8 @@ function lobby(v) {
   return `<div class="lobby"><section class="invite"><h1 data-in>狼人殺</h1>
     <div data-in class="qr" role="img" aria-label="加入遊戲的 QR code">${qr}</div><p data-in>連上同一個 Wi‑Fi，掃描加入</p><p data-in class="url">${link.room ? `房號 ${link.room}` : link.url}</p>${P2P ? '<p class="hint">這個分頁就是主機，遊戲中請不要關閉或重新整理。</p>' : ''}</section>
   <section class="setup"><h2>玩家 ${v.players.length} / 12</h2>
-    <ul class="people">${v.players.map((p) => `<li class="${v.online[p.id] ? '' : 'off'}"><b>${p.seat}</b> ${esc(p.name)}<button data-kick="${p.id}" aria-label="移除 ${esc(p.name)}">移除</button></li>`).join('') || '<li class="empty">還沒有人加入</li>'}</ul>
+    <ul class="people">${v.players.map((p) => `<li class="${v.online[p.id] ? '' : 'off'}"><b>${p.seat}</b> ${esc(p.name)}${p.bot ? '<small>電腦</small>' : ''}<button data-kick="${p.id}" aria-label="移除 ${esc(p.name)}">移除</button></li>`).join('') || '<li class="empty">還沒有人加入</li>'}</ul>
+    <div class="addbot"><button data-bot="bot" ${v.players.length >= 12 ? 'disabled' : ''}>加入一位電腦玩家</button>${v.players.length < 6 ? '<button class="quiet" data-bot="fill">用電腦補到 6 人</button>' : ''}</div>
     <h2>角色</h2><div class="roles">${Object.entries(v.roles).map(([r, n]) => `<div class="${n ? '' : 'none'}">${art(r)}<span>${ROLE[r][0]}</span><div class="step"><button data-role="${r}" data-n="${n - 1}" ${n ? '' : 'disabled'} aria-label="減少${ROLE[r][0]}">−</button><b>${n}</b><button data-role="${r}" data-n="${n + 1}" ${n >= (['wolf', 'villager'].includes(r) ? 12 : 1) ? 'disabled' : ''} aria-label="增加${ROLE[r][0]}">＋</button></div></div>`).join('')}</div>
     ${v.roles.idiot + v.roles.guard === 1 ? `<div class="rule"><span>第四神職</span><div class="seg">${[['idiot', '白痴（最常見）'], ['guard', '守衛']].map(([r, t]) => `<button data-fourth="${r}" aria-pressed="${!!v.roles[r]}">${t}</button>`).join('')}</div></div>` : ''}
     <h2>規則</h2>
@@ -79,8 +80,8 @@ function center(v) {
     case 'notice': return `<h1 class="long" data-in>${ph.text}</h1>${voteTable(v, ph.votes)}`;
     case 'signup': return h('競選警長', `${ph.count} / ${v.players.length} 人已選擇`);
     case 'vote': return h(ph.kind.startsWith('sheriff') ? '選出警長' : '放逐投票', `${ph.voted.length} / ${ph.voters.length} 人已投票`);
-    case 'speech': return h(`${tag(v, ph.id)}發言`, ph.order[ph.i + 1] ? `下一位 ${tag(v, ph.order[ph.i + 1])}` : '最後一位');
-    case 'words': return h(`${tag(v, ph.id)}遺言`);
+    case 'speech': return h(`${tag(v, ph.id)}發言`, ph.line ? ph.line : ph.order[ph.i + 1] ? `下一位 ${tag(v, ph.order[ph.i + 1])}` : '最後一位');
+    case 'words': return h(`${tag(v, ph.id)}遺言`, ph.line);
     case 'skill': return h(`${tag(v, ph.id)}確認技能`);
     case 'badge': return h(`${tag(v, ph.id)}處理警徽`);
     case 'order': return h('警長選擇發言順序');
@@ -92,7 +93,7 @@ function table(v) {
   return `<div class="table" style="--n:${n}"><div class="center">${center(v)}</div>${v.players.map((p, i) => {
     const a = (i / n) * 2 * Math.PI - Math.PI / 2;
     const cls = [!p.alive && 'dead', ph.id === p.id && 'now', !v.online[p.id] && 'off', ph.voted?.includes(p.id) && 'done'].filter(Boolean).join(' ');
-    const t = [v.sheriff === p.id && '警長', p.role && ROLE[p.role][0], !p.alive && '出局', !v.online[p.id] && '離線'].filter(Boolean).join('・');
+    const t = [p.bot && '電腦', v.sheriff === p.id && '警長', p.role && ROLE[p.role][0], !p.alive && '出局', !v.online[p.id] && '離線'].filter(Boolean).join('・');
     return `<div class="chair ${cls}" style="left:${50 + 43 * Math.cos(a)}%;top:${50 + 43 * Math.sin(a)}%"><b>${p.seat}</b><span>${esc(p.name)}</span><small>${t}</small></div>`;
   }).join('')}</div>`;
 }
@@ -132,6 +133,7 @@ stage.addEventListener('click', (e) => {
   if (b.id === 'preset') return cmd('preset');
   if (d.kick) return cmd('kick', { id: d.kick });
   if (d.role) return cmd('role', { role: d.role, n: Number(d.n) });
+  if (d.bot) return cmd(d.bot);
   if (d.fourth) return cmd('fourth', { role: d.fourth });
   if (d.rule) return cmd('rule', { key: d.rule, value: JSON.parse(d.value) });
 });

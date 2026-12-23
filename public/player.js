@@ -98,7 +98,7 @@ function actionHTML(v, a) {
 }
 
 function roster(v) {
-  return `<ul class="roster">${v.players.map((p) => `<li class="${p.alive ? '' : 'dead'} ${v.phase.id === p.id ? 'now' : ''}"><b>${p.seat}</b> ${esc(p.name)}<small>${[v.sheriff === p.id && '警長', !p.alive && '出局', p.role && ROLE[p.role][0]].filter(Boolean).join('・')}</small></li>`).join('')}</ul>`;
+  return `<ul class="roster">${v.players.map((p) => `<li class="${p.alive ? '' : 'dead'} ${v.phase.id === p.id ? 'now' : ''}"><b>${p.seat}</b> ${esc(p.name)}<small>${[p.bot && '電腦', v.sheriff === p.id && '警長', !p.alive && '出局', p.role && ROLE[p.role][0]].filter(Boolean).join('・')}</small></li>`).join('')}</ul>`;
 }
 
 function passiveHTML(v) {
@@ -115,7 +115,7 @@ function passiveHTML(v) {
     case 'notice': return `<div class="stack">${head(ph.text)}${voteTable(v, ph.votes)}${roster(v)}</div>`;
   }
   const t = { speech: '發言中', words: '發表遺言', skill: '確認死亡技能', badge: '處理警徽', order: '選擇發言順序' }[ph.name];
-  return `<div class="stack">${head(`${tag(v, ph.id)}${t}`)}${roster(v)}</div>`;
+  return `<div class="stack">${head(`${tag(v, ph.id)}${t}`, ph.line)}${roster(v)}</div>`;
 }
 
 function render(v) {
