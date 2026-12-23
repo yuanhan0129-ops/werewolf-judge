@@ -518,10 +518,10 @@ export class Game {
     this.die(id, 'explode');
     p.revealed = true;
     this.note(`${this.tag(id)}狼人自爆`);
-    this.notice(`${this.tag(id)}玩家狼人自爆，立刻進入黑夜。`, () => {
-      if (election) { this.pendingDeaths = pending; }
+    this.notice(`${this.tag(id)}玩家狼人自爆，${election ? '本局沒有警長，' : ''}立刻進入黑夜。`, () => {
+      // 昨夜死亡發生在自爆之前，先公布死訊再判斷勝負
+      if (election) { this.pendingDeaths = pending; return this.announceDeaths('night'); }
       if (this.checkWin('good')) return;
-      if (election) return this.announceDeaths('night');
       this.queue = [{ type: 'badge', id }];
       this.after = 'night';
       this.nextQueue();

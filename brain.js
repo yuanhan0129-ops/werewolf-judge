@@ -74,6 +74,8 @@ export class Brain {
     }
     return { seer, rivals: list.filter((id) => id !== seer && !mine.some((c) => !c.bad && c.target === id)), bad, clean, odd };
   }
+  // 身分已公開的好人（例如翻牌的白痴），不必再懷疑、查驗或下毒
+  proven(v, id) { const role = v.players.find((p) => p.id === id).role; return !!role && role !== 'wolf'; }
   prey(v) { return this.claimants(v).filter((id) => !this.friend(v, id)); }
 
   // 真人狼隊友優先；沒有真人時由座號最小的電腦狼決定，其他人跟隨
@@ -100,7 +102,7 @@ export class Brain {
 
   // 目前最想投的人與理由
   target(v, among) {
-    const ok = (id) => among.includes(id) && !this.friend(v, id);
+    const ok = (id) => among.includes(id) && !this.friend(v, id) && !this.proven(v, id);
     const r = this.read(v);
     const bad = [...r.bad].filter((id) => ok(id) && !this.known(v).some((c) => !c.bad && c.target === id)).at(-1);
     if (bad) return { id: bad, why: 'check', seer: r.seer };
@@ -123,14 +125,14 @@ export class Brain {
 
   decide(v, a) {
     const pick = (target) => ({ type: a.type, target });
-    const others = (a.targets || []).filter((id) => id !== v.me.id);
+    const others = (a.targets || []).filter((id) => id !== v.me.id && (a.type === 'badge' || !this.proven(v, id)));
     const r = this.read(v), wolf = this.isWolf(v);
     const ally = others.find((id) => id === r.seer) ?? null;
     const sure = [...r.bad, ...r.rivals].filter((id) => others.includes(id) && !this.friend(v, id)).at(-1) ?? null;
     switch (a.type) {
       case 'guard': return pick(a.targets.includes(r.seer) ? r.seer : this.any(a.targets));
       case 'check': {
-        const seen = this.known(v).map((c) => c.target), fresh = a.targets.filter((id) => !seen.includes(id) && !r.rivals.includes(id));
+        const seen = this.known(v).map((c) => c.target), fresh = a.targets.filter((id) => !seen.includes(id) && !r.rivals.includes(id) && !this.proven(v, id));
         return pick(this.any(fresh.length ? fresh : a.targets));
       }
       case 'poison':
@@ -187,7 +189,9 @@ export class Brain {
     if (!t.id) return { say: react + say('我先聽大家怎麼說。', '我還沒有想法，先過。') };
     const x = tag(t.id), state = { target: t.id, kind: 'doubt' };
     let main;
-    if (v.me.id === v.sheriff && !v.phase.kind.endsWith('_pk')) main = say(`我是警長，今天歸票${x}。`, `警長的意見是，今天投${x}。`, `聽完大家的發言，我決定歸票${x}。`);
+    const canVote = v.players.find((p) => p.id === v.me.id).canVote;
+    if (!canVote) main = say(`我是翻牌的白痴，不能投票，但我懷疑${x}。`, `我的身分大家都知道了，請多注意${x}。`, `我沒有票了，拜託大家看緊${x}。`, `我投不了票，只能提醒大家小心${x}。`);
+    else if (v.me.id === v.sheriff && !v.phase.kind.endsWith('_pk')) main = say(`我是警長，今天歸票${x}。`, `警長的意見是，今天投${x}。`, `聽完大家的發言，我決定歸票${x}。`);
     else if (t.why === 'check' && t.seer && t.seer !== v.me.id) main = say(`我相信${tag(t.seer)}的查驗，今天想投${x}。`, `${tag(t.seer)}說得很清楚，我跟著投${x}。`, `既然${x}被查出是狼人，今天就先投他。`, `我站在${tag(t.seer)}這邊，${x}請解釋一下。`);
     else if (t.why === 'rival') main = say(`我不相信${x}是預言家，今天想投他。`, `${x}報的查驗對不起來，我覺得是假的。`, `兩個預言家裡，我認為${x}是狼人假冒的。`, `${x}自稱預言家，但我不買單。`);
     else if (t.why === 'odd') main = say(`之前的票型裡，${x}很可疑。`, `大家回頭看票型，${x}沒有跟著投狼人。`, `${x}之前那一票，我一直覺得不對勁。`);
