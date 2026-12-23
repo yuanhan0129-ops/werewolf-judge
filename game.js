@@ -1,5 +1,6 @@
 // 狼人殺規則引擎：純邏輯，不碰網路。時間由 tick() 傳入，因此可以完整測試。
-import { randomUUID } from 'node:crypto';
+
+const randomUUID = () => globalThis.crypto.randomUUID(); // Node 與瀏覽器共用
 
 export const ROLES = {
   wolf: { name: '狼人', camp: 'wolf' },

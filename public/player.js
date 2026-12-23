@@ -1,15 +1,27 @@
-import { ROLE, art, esc, $, tag, nameTag, post, toast, connect, reveal, keepAwake, setTimer, voteTable, overPanel } from './shared.js';
+import { ROLE, art, esc, $, tag, nameTag, toast, reveal, keepAwake, setTimer, voteTable, overPanel } from './shared.js';
+import { net, P2P } from './net.js';
 
 // ?p=2 可在同一個瀏覽器用多個分頁扮演不同玩家
-const KEY = 'werewolf-token' + (new URLSearchParams(location.search).get('p') || '');
+const { post, connect, room } = net.player;
+const KEY = 'werewolf-token' + (room || '') + (new URLSearchParams(location.search).get('p') || '');
 let token = localStorage.getItem(KEY), view = null, picked, sceneKey = '', stop;
 const scene = $('#scene');
 keepAwake();
 
 const act = async (type, target = null) => {
-  try { await post('/api/act', { token, type, target, phase: view.phase.key }); } catch (e) { toast(e.message); }
+  try { await post('act', { token, type, target, phase: view.phase.key }); } catch (e) { toast(e.message); }
 };
 
+// 網頁版首頁：沒有房號時，選擇開局或輸入房號
+function showHome() {
+  scene.innerHTML = `<form class="join">${art('wolf')}<h1 data-in>狼人殺</h1>
+    <a data-in class="button main" href="host.html">開新遊戲</a>
+    <p data-in class="hint">用電腦或平板開新遊戲，當作公共螢幕。</p>
+    <label data-in>已經有房號<input name="room" maxlength="6" required autocomplete="off" autocapitalize="characters" enterkeyhint="go"></label>
+    <button data-in>加入房間</button></form>`;
+  reveal(scene);
+  $('form').onsubmit = (e) => { e.preventDefault(); location.search = '?r=' + encodeURIComponent(e.target.room.value.trim()); };
+}
 function showJoin() {
   view = null; sceneKey = 'join';
   $('#top').hidden = $('#peekBtn').hidden = true;
@@ -20,16 +32,19 @@ function showJoin() {
   reveal(scene);
   $('form').onsubmit = async (e) => {
     e.preventDefault();
+    const b = $('form .main');
+    b.disabled = true;
+    b.textContent = '連線中';
     try {
-      ({ token } = await post('/api/join', { name: e.target.name.value }));
+      ({ token } = await post('join', { name: e.target.name.value }));
       localStorage.setItem(KEY, token);
       start();
-    } catch (err) { toast(err.message); }
+    } catch (err) { toast(err.message); b.disabled = false; b.textContent = '加入遊戲'; }
   };
 }
 function start() {
   stop?.();
-  stop = connect('/events?token=' + token, (d) => {
+  stop = connect(token, (d) => {
     if (d.gone) { stop?.(); localStorage.removeItem(KEY); token = null; return showJoin(); }
     render(d);
   });
@@ -162,4 +177,8 @@ $('#closeMenu').onclick = () => menu.close();
 $('#explode').onclick = () => { if (confirm('狼人自爆會讓你立刻出局並進入黑夜。確定嗎？')) { menu.close(); act('explode'); } };
 $('#showLog').onclick = () => { $('#logBox').innerHTML = view.log.map((l) => `<p>第 ${l.day} 天　${l.text}</p>`).join('') || '<p>目前沒有紀錄。</p>'; };
 
-token ? start() : showJoin();
+if (P2P && !room) showHome();
+else if (token) {
+  scene.innerHTML = '<div class="stack"><h1>連線中</h1><p class="hint">正在回到遊戲。</p></div>';
+  start();
+} else showJoin();

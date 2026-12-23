@@ -26,13 +26,6 @@ export const seatOf = (v, id) => v.players.find((p) => p.id === id)?.seat;
 export const tag = (v, id) => `${seatOf(v, id)}號`;
 export const nameTag = (v, id) => `${tag(v, id)} ${esc(v.players.find((p) => p.id === id)?.name ?? '')}`;
 
-export async function post(path, data) {
-  let r;
-  try { r = await fetch(path, { method: 'POST', body: JSON.stringify(data) }); } catch { throw new Error('連不上伺服器，請檢查 Wi‑Fi'); }
-  const j = await r.json();
-  if (!r.ok) throw new Error(j.error);
-  return j;
-}
 let toastTimer;
 export function toast(msg) {
   const el = $('#toast');
@@ -40,26 +33,6 @@ export function toast(msg) {
   el.classList.add('on');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.remove('on'), 2600);
-}
-// 手機鎖屏再打開後連線常已失效，回到前景時一律重連
-export function connect(url, onData) {
-  let es, seen = performance.now();
-  const status = (ok) => document.body.classList.toggle('offline', !ok);
-  const open = () => {
-    es?.close();
-    es = new EventSource(url);
-    seen = performance.now();
-    es.onopen = () => { seen = performance.now(); status(true); };
-    es.addEventListener('ping', () => { seen = performance.now(); });
-    es.onmessage = (e) => { seen = performance.now(); const d = JSON.parse(e.data); if (d.gone) es.close(); onData(d); };
-    es.onerror = () => { status(false); if (es.readyState === 2) setTimeout(open, 2000); };
-  };
-  open();
-  const again = () => { if (!document.hidden) open(); };
-  document.addEventListener('visibilitychange', again);
-  // Wi‑Fi 無聲失聯時瀏覽器不會通知；伺服器每 4 秒送心跳，12 秒沒收到就主動重連
-  const watch = setInterval(() => { if (!document.hidden && performance.now() - seen > 12000) { status(false); open(); } }, 1000);
-  return () => { clearInterval(watch); es.close(); document.removeEventListener('visibilitychange', again); };
 }
 // 防休眠：鎖屏或切換 App 後會失效，所以回到前景時重新啟動；若被瀏覽器擋下，下次點擊再試
 export function keepAwake() {

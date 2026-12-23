@@ -1,9 +1,9 @@
-import { ROLE, art, esc, $, tag, post, toast, connect, reveal, keepAwake, setTimer, voteTable, overPanel } from './shared.js';
+import { ROLE, art, esc, $, tag, toast, reveal, keepAwake, setTimer, voteTable, overPanel } from './shared.js';
+import { net, P2P } from './net.js';
 
-const hostKey = new URLSearchParams(location.search).get('key');
 const stage = $('#stage');
-let view = null, sceneKey = '', joinURL = '', unlocked = false, spoken = null;
-const cmd = async (c, data = {}) => { try { await post('/api/host', { hostKey, cmd: c, ...data }); } catch (e) { toast(e.message); } };
+let view = null, sceneKey = '', link = null, qr = '', unlocked = false, spoken = null;
+const cmd = async (c, data = {}) => { try { await link.cmd({ cmd: c, ...data }); } catch (e) { toast(e.message); } };
 
 // ---------- 語音與環境音 ----------
 const synth = window.speechSynthesis;
@@ -52,7 +52,7 @@ const seg = (key, label, opts, cur) => `<div class="rule"><span>${label}</span><
 function lobby(v) {
   const s = v.settings, yes = [[true, '是'], [false, '否']];
   return `<div class="lobby"><section class="invite"><h1 data-in>狼人殺</h1>
-    <img data-in src="/qr.svg" alt="加入遊戲的 QR code"><p data-in>連上同一個 Wi‑Fi，掃描加入</p><p data-in class="url">${joinURL}</p></section>
+    <div data-in class="qr" role="img" aria-label="加入遊戲的 QR code">${qr}</div><p data-in>連上同一個 Wi‑Fi，掃描加入</p><p data-in class="url">${link.room ? `房號 ${link.room}` : link.url}</p>${P2P ? '<p class="hint">這個分頁就是主機，遊戲中請不要關閉或重新整理。</p>' : ''}</section>
   <section class="setup"><h2>玩家 ${v.players.length} / 12</h2>
     <ul class="people">${v.players.map((p) => `<li class="${v.online[p.id] ? '' : 'off'}"><b>${p.seat}</b> ${esc(p.name)}<button data-kick="${p.id}" aria-label="移除 ${esc(p.name)}">移除</button></li>`).join('') || '<li class="empty">還沒有人加入</li>'}</ul>
     <h2>角色</h2><div class="roles">${Object.entries(v.roles).map(([r, n]) => `<div class="${n ? '' : 'none'}">${art(r)}<span>${ROLE[r][0]}</span><div class="step"><button data-role="${r}" data-n="${n - 1}" ${n ? '' : 'disabled'} aria-label="減少${ROLE[r][0]}">−</button><b>${n}</b><button data-role="${r}" data-n="${n + 1}" ${n >= (['wolf', 'villager'].includes(r) ? 12 : 1) ? 'disabled' : ''} aria-label="增加${ROLE[r][0]}">＋</button></div></div>`).join('')}</div>
@@ -164,5 +164,9 @@ gsap.matchMedia().add('(prefers-reduced-motion: no-preference) and (pointer: fin
   return () => removeEventListener('pointermove', move);
 });
 
-joinURL = (await (await fetch('/api/info')).json()).url;
-connect('/events?key=' + hostKey, (d) => (d.gone ? (stage.textContent = '主持連結已失效，請重新開啟公共螢幕。') : render(d)));
+link = await net.host();
+const code = qrcode(0, 'M');
+code.addData(link.url);
+code.make();
+qr = code.createSvgTag({ cellSize: 8, margin: 16, scalable: true });
+link.connect((d) => (d.gone ? (stage.textContent = '主持連結已失效，請重新開啟公共螢幕。') : render(d)));
