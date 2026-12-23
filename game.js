@@ -69,6 +69,7 @@ export class Game {
     this.night = {};
     this.potions = { heal: true, poison: true };
     this.lastGuard = null;
+    this.pace = {}; // 各角色活著時每晚實際花的時間
     this.sheriff = null;
     this.badgeGone = false;
     this.pendingDeaths = [];
@@ -249,6 +250,7 @@ export class Game {
     }
     if (sub === 'open') {
       const role = steps[i];
+      if (!this.phase.done && !forced && this.holders(role).length) this.keepPace(); // 逾時
       if (role === 'wolf') this.settleWolves();
       const ms = this.say(`${ROLES[role].name}請閉眼。`) + 1500;
       return this.enter('night', ms, { sub: 'close', steps, i });
@@ -257,14 +259,22 @@ export class Game {
     const role = steps[i + 1];
     const base = this.say(OPEN_LINE[role]);
     const live = this.holders(role).length > 0;
-    // 角色已出局時仍照常叫人並等待相近的時間，避免洩漏資訊
-    const wait = base + (live ? this.rand(6000, 10000) : this.rand(9000, 20000));
+    // 角色已出局時仍照常叫人，並模仿他活著時的速度，否則聽時間長短就猜得出誰出局
+    const wait = base + (live ? this.rand(6000, 10000) : this.fakePace(role));
     const max = live ? base + (role === 'wolf' ? 90000 : 60000) : wait;
-    this.enter('night', max, { sub: 'open', steps, i: i + 1, role, minAt: this.t + wait, done: false });
+    this.enter('night', max, { sub: 'open', steps, i: i + 1, role, minAt: this.t + wait, from: this.t + base, done: false });
   }
+  fakePace(role) {
+    const past = this.pace[role];
+    if (!past) return this.rand(6000, 14000);
+    const one = past[Math.floor(this.rng() * past.length)];
+    return Math.min(30000, Math.max(6000, one + this.rand(-2000, 2000)));
+  }
+  keepPace() { (this.pace[this.phase.role] ??= []).push(this.phase.endsAt - this.phase.from); }
   nightDone() {
     this.phase.done = true;
     this.phase.endsAt = Math.max(this.t, this.phase.minAt);
+    this.keepPace();
     this.rev++;
   }
   settleWolves() {
@@ -337,12 +347,19 @@ export class Game {
     if (!q) return this.after === 'night' ? this.startNight() : this.startOrder();
     if (q.type === 'badge' && this.sheriff !== q.id) return this.nextQueue();
     if (q.type === 'skill') {
-      this.enter('skill', this.say(`${this.tag(q.id)}玩家，請在手機上確認死亡技能。`) + 30000, { id: q.id });
+      const base = this.say(`${this.tag(q.id)}玩家，請在手機上確認死亡技能。`);
+      this.enter('skill', base + 30000, { id: q.id, minAt: this.t + base + this.rand(4000, 7000) });
     } else if (q.type === 'badge') {
       this.enter('badge', this.say(`警長${this.tag(q.id)}，請移交或撕毀警徽。`) + 30000, { id: q.id });
     } else {
       this.enter('words', this.say(`請${this.tag(q.id)}玩家發表遺言。`) + this.settings.speech * 1000, { id: q.id });
     }
+  }
+  // 沒開槍或沒技能都等滿一小段時間，避免從按得快慢猜出獵人
+  skillDone() {
+    this.phase.done = true;
+    this.phase.endsAt = Math.max(this.t, this.phase.minAt);
+    this.rev++;
   }
   shoot(id, target) {
     const p = this.p(id);
@@ -614,8 +631,8 @@ export class Game {
         this.rev++;
         if (Object.keys(ph.votes).length === ph.voters.length) this.endVote();
         return;
-      case 'shoot': return target ? this.shoot(id, target) : this.nextQueue();
-      case 'skillAck': return this.nextQueue();
+      case 'shoot': return target ? this.shoot(id, target) : this.skillDone();
+      case 'skillAck': return this.skillDone();
       case 'badge': return this.passBadge(target);
     }
   }
@@ -655,6 +672,7 @@ export class Game {
     if (ph.name === 'order') return { ui: 'choice', type: 'order', title: '從哪一邊開始發言？', hint: '你會最後發言。', choices: [['cw', '座號遞增'], ['ccw', '座號遞減']] };
     if (ph.name === 'badge') return pick('badge', '警徽要交給誰？', living.filter((x) => this.p(x).canVote), '移交警徽', '撕毀警徽');
     if (ph.name === 'skill') {
+      if (ph.done) return null;
       if (me.role === 'hunter' && me.cause !== 'poison') return pick('shoot', '要開槍帶走誰？', living, '開槍', '不開槍');
       return { ui: 'button', type: 'skillAck', title: '你已出局', hint: me.role === 'hunter' ? '你被毒死，無法開槍。' : '你沒有死亡技能，請直接繼續。', confirm: '繼續' };
     }

@@ -100,6 +100,12 @@ export function judge(seed) {
     if (g.phase.name === 'speech' && g.phase.kind === 'sheriff' && r() < 0.05) { const c = g.signups.filter((x) => !g.withdrawn.includes(x)); if (c.length) { g.act(any(c), { type: 'withdraw' }); seen.add('退水'); continue; } }
     if (!acts.length || r() < lazy) { const wolfOpen = g.phase.name === 'night' && g.phase.sub === 'open' && g.phase.role === 'wolf'; g.advance(!wolfOpen || r() < 0.05); continue; }
     const [p, a] = any(acts), N = m.night;
+    if (a.type === 'poison') { // 女巫只在解藥還在時知道誰被刀
+      const told = /被襲擊的是 (\d+)號/.exec(a.hint)?.[1];
+      if (m.saves ? told || a.save : String(N.kill ? seat[N.kill] : '') !== (told ?? '')) bug('女巫得到的資訊錯誤');
+      if (m.saves) seen.add('解藥用完後不知刀口');
+      if (m.poisons && a.targets.length) bug('毒藥用完仍可下毒');
+    }
     if (!m.alive.has(p.id) && !['skill', 'badge', 'words'].includes(g.phase.name) && !(a.type === 'signup')) bug('死人可以操作 ' + a.type);
     if (a.save && r() < 0.5) {
       const self = N.kill === p.id; if (self && !(S.selfSave === 'always' || (S.selfSave === 'first' && g.day === 1))) bug('不該能自救');
