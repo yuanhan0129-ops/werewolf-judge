@@ -16,7 +16,7 @@ export class Brain {
   // 時間到時回傳要做的事，否則回傳 null
   step(v, now) {
     const a = v.action;
-    const pick = a?.type === 'wolf' ? this.lead(v, a) : undefined;
+    const pick = a?.type === 'wolf' ? this.lead(v, a, now) : undefined;
     const key = a ? [v.phase.name, v.phase.key, a.type, a.title, pick].join() : '';
     if (key !== this.key) { this.key = key; this.at = now + 1500 + this.rng() * 2500; this.done = false; }
     if (!a || this.done || now < this.at) return null;
@@ -77,10 +77,16 @@ export class Brain {
   prey(v) { return this.claimants(v).filter((id) => !this.friend(v, id)); }
 
   // 真人狼隊友優先；沒有真人時由座號最小的電腦狼決定，其他人跟隨
-  lead(v, a) {
+  lead(v, a, now) {
     const mates = a.mates.map((m) => ({ ...v.players.find((p) => p.id === m.id), ok: m.ok, picked: m.target }));
     const human = mates.filter((m) => !m.bot);
-    if (human.length) return human.find((m) => m.ok)?.picked ?? null;
+    if (this.huntKey !== v.phase.key) { this.huntKey = v.phase.key; this.huntAt = now; }
+    if (human.length) {
+      const chosen = human.find((m) => m.ok)?.picked;
+      if (chosen) return chosen;
+      // 真人同伴被催促後仍完全沒動作（可能已離線），才由電腦代為決定，避免卡在夜晚
+      if (human.some((m) => m.picked) || now - this.huntAt < 110000) return null;
+    }
     const first = mates.filter((m) => m.seat < v.me.seat).sort((x, y) => x.seat - y.seat)[0];
     if (first) return first.ok ? first.picked : null;
     if (this.killKey !== v.phase.key) {
